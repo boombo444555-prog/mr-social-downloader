@@ -10,16 +10,32 @@ form.addEventListener('submit', async (event) => {
   const url = input.value.trim();
   if (!url) return;
 
+  const requestId = crypto.randomUUID();
+  let progressTimer;
   button.disabled = true;
   button.textContent = 'Preparing…';
   status.className = 'status';
   status.textContent = 'Connecting to the source…';
 
   try {
+    const updateProgress = async () => {
+      try {
+        const progressResponse = await fetch(`/api/progress/${encodeURIComponent(requestId)}`, { cache: 'no-store' });
+        if (!progressResponse.ok) return;
+        const progress = await progressResponse.json();
+        if (progress.message) status.textContent = progress.message;
+        if (progress.stage === 'downloading') button.textContent = 'Downloading…';
+        if (progress.stage === 'converting') button.textContent = 'Converting MP4…';
+        if (progress.stage === 'ready') button.textContent = 'Sending video…';
+        if (progress.stage === 'failed' && progress.message) status.textContent = progress.message;
+      } catch {}
+    };
+    progressTimer = setInterval(updateProgress, 1000);
+    updateProgress();
     const response = await fetch('/api/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url })
+      body: JSON.stringify({ url, requestId })
     });
 
     if (!response.ok) {
@@ -31,7 +47,7 @@ form.addEventListener('submit', async (event) => {
       throw new Error(message);
     }
 
-    status.textContent = 'Downloading your video…';
+    status.textContent = 'Preparing your video file…';
     const blob = await response.blob();
     if (!blob.size) throw new Error('The server returned an empty file. Please try again.');
 
@@ -50,6 +66,7 @@ form.addEventListener('submit', async (event) => {
     status.className = 'status error';
     status.textContent = error.message || 'Something went wrong. Please try again.';
   } finally {
+    if (progressTimer) clearInterval(progressTimer);
     button.disabled = false;
     button.textContent = 'Download video ↗';
   }
