@@ -124,7 +124,9 @@ app.post('/api/download', limit, async (req, res) => {
     const sourceTemplate = path.join(tempDir, 'source.%(ext)s');
     const downloadTimeout = Number(process.env.DOWNLOAD_TIMEOUT_MS || 180000);
 
-    const instagramMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i);
+    const instagramStoryMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/stories\/([A-Za-z0-9_.]+)\/([0-9]+)/i);
+    const instagramPostMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i);
+    const instagramMatch = instagramStoryMatch || instagramPostMatch;
     let sourceFile = null;
     let instagramMedia = [];
     let download = null;
@@ -132,12 +134,20 @@ app.post('/api/download', limit, async (req, res) => {
     // Try public Instagram posts and Reels without credentials or browser cookies.
     if (instagramMatch) {
       setProgress('downloading', null, 'Trying the public Instagram downloader…');
-      const instagram = await runProcess(python, [path.join(dirname, 'instagram.py'), instagramMatch[1], tempDir], downloadTimeout);
+      const instagram = await runProcess(python, [path.join(dirname, 'instagram.py'), url, tempDir], downloadTimeout);
       if (res.destroyed) { await cleanupTemp(); return; }
       if (instagram.timedOut) {
         setProgress('failed', null, 'The Instagram download took too long.');
         await cleanupTemp();
         return res.status(504).json({ error: 'The Instagram download took too long. Please try again.' });
+      }
+      if (instagram.code !== 0 && instagramStoryMatch) {
+        await cleanupTemp();
+        const sessionRequired = /INSTAGRAM_SESSION_REQUIRED|INSTAGRAM_SESSION_CONFIG_INCOMPLETE/.test(instagram.stderr);
+        const invalidSession = /INSTAGRAM_SESSION_INVALID/.test(instagram.stderr);
+        const storyUnavailable = /INSTAGRAM_STORY_NOT_FOUND_OR_EXPIRED/.test(instagram.stderr);
+        setProgress('failed', null, 'Instagram Story download failed.');
+        return res.status(422).json({ error: sessionRequired ? 'Instagram Stories require an authenticated Instagram session. Add IG_USERNAME and IG_SESSION_B64 in Render environment variables.' : invalidSession ? 'The configured Instagram session is invalid or expired. Refresh it and update Render.' : storyUnavailable ? 'This Instagram Story is no longer available or could not be found.' : 'Could not download this Instagram Story. It may have expired or Instagram may be temporarily blocking access.' });
       }
       if (instagram.code === 0) {
         const entries = await readdir(tempDir, { withFileTypes: true });
