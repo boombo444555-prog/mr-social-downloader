@@ -70,12 +70,12 @@ def main():
     url, output_dir = sys.argv[1], sys.argv[2]
     os.makedirs(output_dir, exist_ok=True)
     os.chdir(output_dir)
-    story_match = re.match(r'^https?://(?:www\\.)?instagram\\.com/stories/([A-Za-z0-9_.]+)/([0-9]+)', url, re.IGNORECASE)
+    story_match = re.match(r'^https?://(?:www\.)?instagram\.com/stories/([A-Za-z0-9_.]+)/([0-9]+)', url, re.IGNORECASE)
     loader = make_loader()
     if story_match:
         download_story(loader, story_match.group(1), story_match.group(2), output_dir)
         return
-    post_match = re.match(r'^https?://(?:www\\.)?instagram\\.com/(?:p|reel|tv)/([A-Za-z0-9_-]+)', url, re.IGNORECASE)
+    post_match = re.match(r'^https?://(?:www\.)?instagram\.com/(?:p|reel|tv)/([A-Za-z0-9_-]+)', url, re.IGNORECASE)
     if not post_match:
         raise RuntimeError('UNSUPPORTED_INSTAGRAM_URL')
     post = Post.from_shortcode(loader.context, post_match.group(1))
