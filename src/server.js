@@ -1,6 +1,7 @@
 import express from 'express';
 import helmet from 'helmet';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdtemp, readdir, stat, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -66,8 +67,10 @@ app.post('/api/download', limit, async (req, res) => {
   try { url = validateUrl(req.body?.url); }
   catch (error) { return res.status(400).json({ error: error.message }); }
 
-  const requestId = String(req.body?.requestId || '');
-  if (!/^[a-zA-Z0-9-]{8,80}$/.test(requestId)) return res.status(400).json({ error: 'Invalid download session.' });
+  // Generate a session ID on the server when the client does not provide one.
+  const suppliedRequestId = req.body?.requestId;
+  const requestId = suppliedRequestId ? String(suppliedRequestId) : randomUUID();
+  if (suppliedRequestId && !/^[a-zA-Z0-9-]{8,80}$/.test(requestId)) return res.status(400).json({ error: 'Invalid download session.' });
   const setProgress = (stage, percent = null, message = '') => downloadProgress.set(requestId, { stage, percent, message, updatedAt: Date.now() });
   const now = Date.now();
   for (const [id, item] of downloadProgress) if (now - item.updatedAt > 15 * 60 * 1000) downloadProgress.delete(id);
