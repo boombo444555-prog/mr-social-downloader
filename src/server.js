@@ -130,7 +130,7 @@ app.post('/api/download', limit, async (req, res) => {
       '--output', sourceTemplate,
       '--', url
     ], downloadTimeout, chunk => {
-      const match = chunk.match(/\\[download\\]\\s+([0-9]+(?:\\.[0-9]+)?)%/);
+      const match = chunk.match(/\[download\]\s+([0-9]+(?:\.[0-9]+)?)%/);
       if (match) setProgress('downloading', Math.min(99, Number(match[1])), `Downloading video… ${Math.floor(Number(match[1]))}%`);
     });
 
