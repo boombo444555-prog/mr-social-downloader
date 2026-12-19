@@ -126,7 +126,10 @@ app.post('/api/download', limit, async (req, res) => {
 
     const instagramStoryMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/stories\/([A-Za-z0-9_.]+)\/([0-9]+)/i);
     const instagramPostMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i);
-    const instagramMatch = instagramStoryMatch || instagramPostMatch;
+    const instagramProfileMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/([A-Za-z0-9_.]+)\/?(?:\?.*)?$/i);
+    const reservedInstagramPaths = new Set(['stories', 'explore', 'accounts', 'direct', 'reels', 'p', 'reel', 'tv']);
+    const instagramHighlightsMatch = instagramProfileMatch && !reservedInstagramPaths.has(instagramProfileMatch[1].toLowerCase()) ? instagramProfileMatch : null;
+    const instagramMatch = instagramStoryMatch || instagramPostMatch || instagramHighlightsMatch;
     let sourceFile = null;
     let instagramMedia = [];
     let download = null;
