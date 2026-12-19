@@ -54,3 +54,16 @@ docker compose up -d
 ```
 
 Then open `http://localhost:3000`. To update after a new image is published, run `docker compose pull && docker compose up -d`.
+
+## Instagram Stories
+
+Instagram Story URLs in the form `https://www.instagram.com/stories/USERNAME/STORY_ID/` are routed to the Instaloader Story handler. Instagram requires an authenticated session for Story retrieval, including Stories on public profiles; the downloader does not bypass that access requirement.
+
+To enable Stories on Render:
+
+1. On a trusted computer, install Instaloader with `python -m pip install instaloader`.
+2. Run `python tools/export-instagram-session.py` from a local clone. The helper loads an existing local Instaloader session or performs an interactive login, validates it, and prints a base64 session value.
+3. In the Render service environment, set `IG_USERNAME` to the Instagram account username and `IG_SESSION_B64` to the generated value. Treat the value like a password; never commit it, paste it into chat, or expose it in logs.
+4. Redeploy the service. If Instagram invalidates the session, generate a fresh value and update the Render environment variables.
+
+The session is supplied to the downloader process through environment variables; no Instagram password is stored in this repository. Stories that have expired, are unavailable to the authenticated account, or are blocked by Instagram cannot be downloaded.
