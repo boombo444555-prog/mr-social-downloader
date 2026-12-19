@@ -25,7 +25,7 @@ form.addEventListener('submit', async (event) => {
         const progress = await progressResponse.json();
         if (progress.message) status.textContent = progress.message;
         if (progress.stage === 'downloading') button.textContent = 'Downloading…';
-        if (progress.stage === 'converting') button.textContent = 'Converting MP4…';
+        if (progress.stage === 'converting') button.textContent = 'Preparing file…';
         if (progress.stage === 'ready') button.textContent = 'Sending video…';
         if (progress.stage === 'failed' && progress.message) status.textContent = progress.message;
       } catch {}
@@ -47,14 +47,15 @@ form.addEventListener('submit', async (event) => {
       throw new Error(message);
     }
 
-    status.textContent = 'Preparing your video file…';
+    status.textContent = 'Preparing your download…';
     const blob = await response.blob();
     if (!blob.size) throw new Error('The server returned an empty file. Please try again.');
 
     const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = objectUrl;
-    anchor.download = 'mr-downloader-video.mp4';
+    const filenamePart = (response.headers.get('Content-Disposition') || '').split('filename=')[1];
+    anchor.download = filenamePart ? filenamePart.replaceAll('\"', '') : 'mr-downloader-download';
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
