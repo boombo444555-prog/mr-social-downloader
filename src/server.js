@@ -124,7 +124,7 @@ app.post('/api/download', limit, async (req, res) => {
     const downloadTimeout = Number(process.env.DOWNLOAD_TIMEOUT_MS || 180000);
     const transcodeTimeout = Number(process.env.TRANSCODE_TIMEOUT_MS || 300000);
 
-    const instagramMatch = url.match(/^https?:\\/\\/(?:www\\.)?instagram\\.com\\/(?:p|reel|tv)\\/([A-Za-z0-9_-]+)/i);
+    const instagramMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i);
     let sourceFile = null;
     let instagramMedia = [];
     let download = null;
@@ -141,7 +141,7 @@ app.post('/api/download', limit, async (req, res) => {
       }
       if (instagram.code === 0) {
         const entries = await readdir(tempDir, { withFileTypes: true });
-        instagramMedia = entries.filter(entry => entry.isFile() && /\\.(jpe?g|png|webp|mp4|m4v|mov|webm)$/i.test(entry.name)).map(entry => path.join(tempDir, entry.name));
+        instagramMedia = entries.filter(entry => entry.isFile() && /\.(jpe?g|png|webp|mp4|m4v|mov|webm)$/i.test(entry.name)).map(entry => path.join(tempDir, entry.name));
       }
     }
 
@@ -162,7 +162,7 @@ app.post('/api/download', limit, async (req, res) => {
 
     if (instagramMedia.length === 1) {
       const onlyFile = instagramMedia[0];
-      if (/\\.(jpe?g|png|webp)$/i.test(onlyFile)) {
+      if (/\.(jpe?g|png|webp)$/i.test(onlyFile)) {
         const ext = path.extname(onlyFile).toLowerCase();
         const contentType = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
         const info = await stat(onlyFile);
@@ -184,7 +184,7 @@ app.post('/api/download', limit, async (req, res) => {
         '--output', sourceTemplate,
         '--', url
       ], downloadTimeout, chunk => {
-        const match = chunk.match(/\\[download\\]\\s+([0-9]+(?:\\.[0-9]+)?)%/);
+        const match = chunk.match(/\[download\]\s+([0-9]+(?:\.[0-9]+)?)%/);
         if (match) setProgress('downloading', Math.min(99, Number(match[1])), 'Downloading video… ' + Math.floor(Number(match[1])) + '%');
       });
       if (res.destroyed) { await cleanupTemp(); return; }
@@ -197,11 +197,11 @@ app.post('/api/download', limit, async (req, res) => {
         setProgress('failed', null, 'Could not download this link.');
         await cleanupTemp();
         const needsLogin = /private|login|sign in|authentication/i.test(download.stderr);
-        const isInstagram = /instagram\\.com/i.test(url);
+        const isInstagram = /instagram\.com/i.test(url);
         return res.status(422).json({ error: needsLogin ? 'This link may require login or may not be publicly accessible.' : isInstagram ? 'Could not access this public Instagram link. Stories and Highlights may require login; this version does not use private account data.' : 'Could not download this link. It may be unavailable or unsupported.' });
       }
       const files = await readdir(tempDir, { withFileTypes: true });
-      sourceFile = files.find(entry => entry.isFile() && /^source\\.(mp4|mkv|webm|mov|m4v|flv|3gp|ts|avi)$/i.test(entry.name));
+      sourceFile = files.find(entry => entry.isFile() && /^source\.(mp4|mkv|webm|mov|m4v|flv|3gp|ts|avi)$/i.test(entry.name));
     }
     if (!sourceFile) {
       await cleanupTemp();
