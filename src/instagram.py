@@ -64,26 +64,52 @@ def download_story(loader, username, media_id, output_dir):
     print('Downloaded Instagram story media')
 
 
+def download_all_highlights(loader, username, output_dir):
+    if not loader.context.is_logged_in:
+        raise RuntimeError('INSTAGRAM_SESSION_REQUIRED')
+    profile = Profile.from_username(loader.context, username)
+    count = 0
+    for highlight in loader.get_highlights(profile):
+        title = re.sub(r'[^A-Za-z0-9_-]+', '_', highlight.title).strip('_') or 'highlight'
+        for item in highlight.get_items():
+            loader.download_storyitem(item, title)
+            count += 1
+    if count == 0 or not media_files(output_dir):
+        raise RuntimeError('INSTAGRAM_HIGHLIGHTS_EMPTY')
+    print('Downloaded', count, 'Instagram highlight item(s)')
+
+
 def main():
     if len(sys.argv) != 3:
         raise SystemExit('Usage: instagram.py INSTAGRAM_URL OUTPUT_DIR')
     url, output_dir = sys.argv[1], sys.argv[2]
     os.makedirs(output_dir, exist_ok=True)
     os.chdir(output_dir)
-    story_match = re.match(r'^https?://(?:www\.)?instagram\.com/stories/([A-Za-z0-9_.]+)/([0-9]+)', url, re.IGNORECASE)
-    loader = make_loader()
+
+    story_match = re.match(r'^https?://(?:www\\.)?instagram\\.com/stories/([A-Za-z0-9_.]+)/([0-9]+)', url, re.IGNORECASE)
     if story_match:
+        loader = make_loader()
         download_story(loader, story_match.group(1), story_match.group(2), output_dir)
         return
-    post_match = re.match(r'^https?://(?:www\.)?instagram\.com/(?:p|reel|tv)/([A-Za-z0-9_-]+)', url, re.IGNORECASE)
-    if not post_match:
-        raise RuntimeError('UNSUPPORTED_INSTAGRAM_URL')
-    post = Post.from_shortcode(loader.context, post_match.group(1))
-    loader.download_post(post, target='instagram')
-    media = media_files(output_dir)
-    if not media:
-        raise RuntimeError('No public media was returned for this Instagram post.')
-    print('Downloaded', len(media), 'media file(s)')
+
+    post_match = re.match(r'^https?://(?:www\\.)?instagram\\.com/(?:p|reel|tv)/([A-Za-z0-9_-]+)', url, re.IGNORECASE)
+    if post_match:
+        loader = make_loader()
+        post = Post.from_shortcode(loader.context, post_match.group(1))
+        loader.download_post(post, target='instagram')
+        media = media_files(output_dir)
+        if not media:
+            raise RuntimeError('No public media was returned for this Instagram post.')
+        print('Downloaded', len(media), 'media file(s)')
+        return
+
+    profile_match = re.match(r'^https?://(?:www\\.)?instagram\\.com/([A-Za-z0-9_.]+)/?(?:\\?.*)?$', url, re.IGNORECASE)
+    if profile_match and profile_match.group(1).lower() not in {'stories', 'explore', 'accounts', 'direct', 'reels', 'p', 'reel', 'tv'}:
+        loader = make_loader()
+        download_all_highlights(loader, profile_match.group(1), output_dir)
+        return
+
+    raise RuntimeError('UNSUPPORTED_INSTAGRAM_URL')
 
 
 if __name__ == '__main__':
