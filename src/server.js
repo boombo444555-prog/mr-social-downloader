@@ -144,13 +144,16 @@ app.post('/api/download', limit, async (req, res) => {
         await cleanupTemp();
         return res.status(504).json({ error: 'The Instagram download took too long. Please try again.' });
       }
-      if (instagram.code !== 0 && instagramStoryMatch) {
+      if (instagram.code !== 0 && (instagramStoryMatch || instagramHighlightsMatch)) {
         await cleanupTemp();
         const sessionRequired = /INSTAGRAM_SESSION_REQUIRED|INSTAGRAM_SESSION_CONFIG_INCOMPLETE/.test(instagram.stderr);
         const invalidSession = /INSTAGRAM_SESSION_INVALID/.test(instagram.stderr);
         const storyUnavailable = /INSTAGRAM_STORY_NOT_FOUND_OR_EXPIRED/.test(instagram.stderr);
-        setProgress('failed', null, 'Instagram Story download failed.');
-        return res.status(422).json({ error: sessionRequired ? 'Instagram Stories require an authenticated Instagram session. Add IG_USERNAME and IG_SESSION_B64 in Render environment variables.' : invalidSession ? 'The configured Instagram session is invalid or expired. Refresh it and update Render.' : storyUnavailable ? 'This Instagram Story is no longer available or could not be found.' : 'Could not download this Instagram Story. It may have expired or Instagram may be temporarily blocking access.' });
+        const highlightsEmpty = /INSTAGRAM_HIGHLIGHTS_EMPTY/.test(instagram.stderr);
+        const isHighlights = Boolean(instagramHighlightsMatch);
+        setProgress('failed', null, isHighlights ? 'Instagram Highlights download failed.' : 'Instagram Story download failed.');
+        const contentName = isHighlights ? 'Instagram Highlights' : 'Instagram Stories';
+        return res.status(422).json({ error: sessionRequired ? contentName + ' require an authenticated Instagram session. Add IG_USERNAME and IG_SESSION_B64 in Render environment variables.' : invalidSession ? 'The configured Instagram session is invalid or expired. Refresh it and update Render.' : storyUnavailable ? 'This Instagram Story is no longer available or could not be found.' : highlightsEmpty ? 'No downloadable Instagram Highlights were found on this profile.' : 'Could not download this Instagram content. It may be unavailable or Instagram may be temporarily blocking access.' });
       }
       if (instagram.code === 0) {
         const entries = await readdir(tempDir, { withFileTypes: true });
