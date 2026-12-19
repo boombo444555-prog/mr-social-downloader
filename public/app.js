@@ -25,7 +25,7 @@ form.addEventListener('submit', async (event) => {
         const progress = await progressResponse.json();
         if (progress.message) status.textContent = progress.message;
         if (progress.stage === 'downloading') button.textContent = 'Downloading…';
-        if (progress.stage === 'converting') button.textContent = 'Preparing file…';
+        if (progress.stage === 'packaging') button.textContent = 'Preparing album…';
         if (progress.stage === 'ready') button.textContent = 'Sending video…';
         if (progress.stage === 'failed' && progress.message) status.textContent = progress.message;
       } catch {}
