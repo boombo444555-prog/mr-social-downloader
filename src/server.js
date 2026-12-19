@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 const app = express();
 const port = Number(process.env.PORT || 3000);
 const ytdlp = process.env.YTDLP_PATH || 'yt-dlp';
-const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 const python = process.env.PYTHON_PATH || 'python3';
 const allowedHosts = (process.env.ALLOWED_HOSTS || 'tiktok.com,instagram.com,facebook.com,fb.watch,twitter.com,x.com,pinterest.com,pin.it,reddit.com,redd.it,threads.net')
   .split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
@@ -120,9 +119,7 @@ app.post('/api/download', limit, async (req, res) => {
   try {
     tempDir = await mkdtemp(path.join(os.tmpdir(), 'mr-downloader-'));
     const sourceTemplate = path.join(tempDir, 'source.%(ext)s');
-    const outputPath = path.join(tempDir, 'video.mp4');
     const downloadTimeout = Number(process.env.DOWNLOAD_TIMEOUT_MS || 180000);
-    const transcodeTimeout = Number(process.env.TRANSCODE_TIMEOUT_MS || 300000);
 
     const instagramMatch = url.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i);
     let sourceFile = null;
@@ -146,7 +143,7 @@ app.post('/api/download', limit, async (req, res) => {
     }
 
     if (instagramMedia.length > 1) {
-      setProgress('converting', null, 'Packing Instagram album into a ZIP file…');
+      setProgress('packaging', null, 'Packing Instagram album into a ZIP file…');
       const archivePath = path.join(tempDir, 'mr-downloader-instagram-album.zip');
       const zipScript = 'import os,sys,zipfile; z=zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); [z.write(p, os.path.basename(p)) for p in sys.argv[2:]]; z.close()';
       const zipped = await runProcess(python, ['-c', zipScript, archivePath, ...instagramMedia], 60000);
@@ -179,8 +176,7 @@ app.post('/api/download', limit, async (req, res) => {
     if (!sourceFile) {
       download = await runProcess(ytdlp, [
         '--no-playlist', '--no-warnings', '--progress', '--newline', '--restrict-filenames',
-        '--format', 'bestvideo*+bestaudio/best',
-        '--merge-output-format', 'mkv',
+        '--format', 'best[ext=mp4]/best',
         '--output', sourceTemplate,
         '--', url
       ], downloadTimeout, chunk => {
@@ -208,46 +204,25 @@ app.post('/api/download', limit, async (req, res) => {
       return res.status(422).json({ error: 'The source did not return a playable video.' });
     }
 
-    // Always normalize the actual codecs/container, not just the file extension.
-    setProgress('converting', null, 'Converting video to compatible MP4…');
-    const conversion = await runProcess(ffmpeg, [
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', path.join(tempDir, sourceFile.name),
-      '-map', '0:v:0', '-map', '0:a:0?',
-      '-sn', '-dn',
-      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
-      '-c:v', 'libx264', '-preset', process.env.FFMPEG_PRESET || 'veryfast',
-      '-crf', process.env.FFMPEG_CRF || '23',
-      '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac', '-b:a', '160k',
-      '-movflags', '+faststart',
-      '-f', 'mp4',
-      outputPath
-    ], transcodeTimeout);
-
-    if (res.destroyed) { await cleanupTemp(); return; }
-    if (conversion.timedOut) {
-      setProgress('failed', null, 'Video conversion took too long.');
-      await cleanupTemp();
-      return res.status(504).json({ error: 'Video conversion took too long. Please try again.' });
-    }
-    if (conversion.code !== 0) {
-      setProgress('failed', null, 'MP4 conversion failed.');
-      console.error('[MR Downloader] FFmpeg conversion failed:', conversion.stderr.slice(-3000));
-      await cleanupTemp();
-      return res.status(422).json({ error: 'The downloaded video could not be converted to a compatible MP4.' });
-    }
-
-    const info = await stat(outputPath);
+    // Deliver the downloaded media in its original container; do not transcode.
+    const mediaPath = path.join(tempDir, sourceFile.name);
+    const extension = path.extname(sourceFile.name).toLowerCase();
+    const contentTypes = {
+      '.mp4': 'video/mp4', '.m4v': 'video/x-m4v', '.mov': 'video/quicktime',
+      '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo',
+      '.flv': 'video/x-flv', '.3gp': 'video/3gpp', '.ts': 'video/mp2t'
+    };
+    const contentType = contentTypes[extension] || 'application/octet-stream';
+    const info = await stat(mediaPath);
     if (!info.isFile() || info.size === 0) {
       await cleanupTemp();
       return res.status(422).json({ error: 'The source did not return a playable video.' });
     }
 
-    setProgress('ready', 100, 'Your video is ready. Sending it to your device…');
+    setProgress('ready', 100, 'Your original video is ready. Sending it to your device…');
     res.status(200).set({
-      'Content-Type': 'video/mp4',
-      'Content-Disposition': 'attachment; filename="mr-downloader-video.mp4"',
+      'Content-Type': contentType,
+      'Content-Disposition': 'attachment; filename="mr-downloader-video' + extension + '"',
       'Content-Length': String(info.size),
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff'
@@ -259,7 +234,7 @@ app.post('/api/download', limit, async (req, res) => {
     };
     res.once('finish', cleanup);
     res.once('close', cleanup);
-    createReadStream(outputPath).pipe(res);
+    createReadStream(mediaPath).pipe(res);
   } catch (error) {
     setProgress('failed', null, 'The download could not be completed.');
     console.error('[MR Downloader] Request failed:', error.message);
