@@ -16,6 +16,7 @@ const allowedHosts = (process.env.ALLOWED_HOSTS || 'tiktok.com,instagram.com,fac
 const rateLimitMax = Number(process.env.RATE_LIMIT_MAX || 8);
 const rateWindowMs = Number(process.env.RATE_LIMIT_WINDOW_MS || 60000);
 const requests = new Map();
+const downloadProgress = new Map();
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
 app.disable('x-powered-by');
@@ -54,10 +55,23 @@ function validateUrl(value) {
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'MR Downloader' }));
 
+app.get('/api/progress/:id', (req, res) => {
+  const item = downloadProgress.get(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Progress session not found.' });
+  res.set('Cache-Control', 'no-store').json(item);
+});
+
 app.post('/api/download', limit, async (req, res) => {
   let url;
   try { url = validateUrl(req.body?.url); }
   catch (error) { return res.status(400).json({ error: error.message }); }
+
+  const requestId = String(req.body?.requestId || '');
+  if (!/^[a-zA-Z0-9-]{8,80}$/.test(requestId)) return res.status(400).json({ error: 'Invalid download session.' });
+  const setProgress = (stage, percent = null, message = '') => downloadProgress.set(requestId, { stage, percent, message, updatedAt: Date.now() });
+  const now = Date.now();
+  for (const [id, item] of downloadProgress) if (now - item.updatedAt > 15 * 60 * 1000) downloadProgress.delete(id);
+  setProgress('starting', 0, 'Preparing your download…');
 
   let tempDir;
   let child;
@@ -70,13 +84,15 @@ app.post('/api/download', limit, async (req, res) => {
   };
 
   // Run yt-dlp and FFmpeg with a timeout, while stopping work if the client disconnects.
-  const runProcess = (command, args, timeoutMs) => new Promise((resolve, reject) => {
+  const runProcess = (command, args, timeoutMs, onProgress = () => {}) => new Promise((resolve, reject) => {
     let stderr = '';
     let timedOut = false;
     const proc = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     child = proc;
     proc.stderr.on('data', chunk => {
-      if (stderr.length < 12000) stderr += chunk.toString();
+      const text = chunk.toString();
+      if (stderr.length < 12000) stderr += text;
+      onProgress(text);
     });
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -108,19 +124,24 @@ app.post('/api/download', limit, async (req, res) => {
     const transcodeTimeout = Number(process.env.TRANSCODE_TIMEOUT_MS || 300000);
 
     const download = await runProcess(ytdlp, [
-      '--no-playlist', '--no-warnings', '--no-progress', '--restrict-filenames',
+      '--no-playlist', '--no-warnings', '--progress', '--newline', '--restrict-filenames',
       '--format', 'bestvideo*+bestaudio/best',
       '--merge-output-format', 'mkv',
       '--output', sourceTemplate,
       '--', url
-    ], downloadTimeout);
+    ], downloadTimeout, chunk => {
+      const match = chunk.match(/\\[download\\]\\s+([0-9]+(?:\\.[0-9]+)?)%/);
+      if (match) setProgress('downloading', Math.min(99, Number(match[1])), `Downloading video… ${Math.floor(Number(match[1]))}%`);
+    });
 
     if (res.destroyed) { await cleanupTemp(); return; }
     if (download.timedOut) {
+      setProgress('failed', null, 'The download took too long.');
       await cleanupTemp();
       return res.status(504).json({ error: 'The download took too long. Please try again.' });
     }
     if (download.code !== 0) {
+      setProgress('failed', null, 'Could not download this link.');
       await cleanupTemp();
       const needsLogin = /private|login|sign in|authentication/i.test(download.stderr);
       return res.status(422).json({ error: needsLogin
@@ -139,6 +160,7 @@ app.post('/api/download', limit, async (req, res) => {
     }
 
     // Always normalize the actual codecs/container, not just the file extension.
+    setProgress('converting', null, 'Converting video to compatible MP4…');
     const conversion = await runProcess(ffmpeg, [
       '-hide_banner', '-loglevel', 'error', '-y',
       '-i', path.join(tempDir, sourceFile.name),
@@ -156,10 +178,12 @@ app.post('/api/download', limit, async (req, res) => {
 
     if (res.destroyed) { await cleanupTemp(); return; }
     if (conversion.timedOut) {
+      setProgress('failed', null, 'Video conversion took too long.');
       await cleanupTemp();
       return res.status(504).json({ error: 'Video conversion took too long. Please try again.' });
     }
     if (conversion.code !== 0) {
+      setProgress('failed', null, 'MP4 conversion failed.');
       console.error('[MR Downloader] FFmpeg conversion failed:', conversion.stderr.slice(-3000));
       await cleanupTemp();
       return res.status(422).json({ error: 'The downloaded video could not be converted to a compatible MP4.' });
@@ -171,6 +195,7 @@ app.post('/api/download', limit, async (req, res) => {
       return res.status(422).json({ error: 'The source did not return a playable video.' });
     }
 
+    setProgress('ready', 100, 'Your video is ready. Sending it to your device…');
     res.status(200).set({
       'Content-Type': 'video/mp4',
       'Content-Disposition': 'attachment; filename="mr-downloader-video.mp4"',
@@ -187,6 +212,7 @@ app.post('/api/download', limit, async (req, res) => {
     res.once('close', cleanup);
     createReadStream(outputPath).pipe(res);
   } catch (error) {
+    setProgress('failed', null, 'The download could not be completed.');
     console.error('[MR Downloader] Request failed:', error.message);
     if (!res.headersSent && !res.destroyed) {
       res.status(503).json({ error: 'Download service could not complete the request. Please try again.' });
